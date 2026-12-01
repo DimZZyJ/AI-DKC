@@ -14,7 +14,7 @@
         0,
         0
       ],
-      "id": "9a1f0c22-7d34-4a10-9c61-4e2b6f8a1101",
+      "id": "e1bcd17e-0230-4105-aec9-460651e4a7d9",
       "name": "Chat Webhook",
       "webhookId": "2f3b8d54-6a71-4c09-9a2e-8d4f1c0b7e55"
     },
@@ -22,21 +22,20 @@
       "parameters": {
         "jsCode": "const body = $input.first()?.json?.body ?? {};\nconst chatInput = typeof body.chatInput === 'string' ? body.chatInput : '';\nconst sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';\nreturn [{ json: { chatInput, sessionId, action: 'sendMessage' } }];"
       },
-      "id": "b7c2e491-3d05-4f68-8a11-6c9f0d2e4a72",
+      "id": "789c94de-6130-4b20-ae56-a1e0122556ac",
       "name": "Prepare Webhook Input",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        248,
+        256,
         0
       ]
     },
     {
       "parameters": {
-        "hasOutputParser": false,
         "options": {
           "returnIntermediateSteps": true,
-          "enableStreaming": false
+          "enableStreaming": true
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -45,7 +44,7 @@
         496,
         0
       ],
-      "id": "800980f5-6ccb-4aaf-b341-7b0fd726cac8",
+      "id": "dfac91f6-7fab-4c8c-8a37-60e4cdfd2058",
       "name": "AI Agent",
       "alwaysOutputData": false
     },
@@ -53,7 +52,7 @@
       "parameters": {
         "jsCode": "const item = $input.first();\nconst json = item?.json ?? {};\n\nfunction asText(value) {\n  if (value === null || value === undefined) return '';\n  if (typeof value === 'string') return value;\n  if (Array.isArray(value)) return value.map(asText).join('');\n  if (typeof value === 'object') {\n    if (value.content !== undefined && value.content !== value) return asText(value.content);\n    if (typeof value.text === 'string') return value.text;\n    try { return JSON.stringify(value); } catch (error) { return ''; }\n  }\n  return String(value);\n}\n\nlet answer = asText(json.output ?? json.text ?? json.response ?? '').trim();\n\nfunction parseMaybeJson(value) {\n  if (typeof value !== 'string') return value;\n  const text = value.trim();\n  if (!text || !['{', '[', '\"'].includes(text[0])) return value;\n  try { return JSON.parse(text); } catch (error) { return value; }\n}\n\nfunction walk(value, visit) {\n  if (value === null || value === undefined) return;\n  if (typeof value === 'string') {\n    const parsed = parseMaybeJson(value);\n    if (parsed !== value) walk(parsed, visit);\n    return;\n  }\n  if (Array.isArray(value)) {\n    for (const entry of value) walk(entry, visit);\n    return;\n  }\n  if (typeof value === 'object') {\n    visit(value);\n    for (const child of Object.values(value)) walk(child, visit);\n  }\n}\n\nfunction cleanName(value) {\n  let name = asText(value).trim();\n  if (!name) return '';\n  const separator = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\\\'));\n  if (separator >= 0) name = name.slice(separator + 1);\n  name = name.replace(/^DKC[\\s_-]*(?:ID[\\s_-]*)?\\d+[\\s_-]*/i, '');\n  let previous;\n  do {\n    previous = name;\n    name = name.replace(/\\.[A-Za-z0-9]{1,10}$/, '');\n  } while (name !== previous);\n  return name.trim();\n}\n\nconst NAME_KEYS = ['filename', 'fileName', 'file_name', 'documentName', 'document_name', 'source', 'title'];\nconst sources = [];\nconst seen = new Set();\n\nfunction collectSource(object) {\n  const metadata = object && typeof object === 'object' && object.metadata && typeof object.metadata === 'object' ? object.metadata : object;\n  if (!metadata || typeof metadata !== 'object') return;\n\n  let raw = '';\n  for (const key of NAME_KEYS) {\n    const value = metadata[key];\n    if (typeof value === 'string' || typeof value === 'number') {\n      raw = value;\n      break;\n    }\n  }\n  const name = cleanName(raw);\n  if (!name) return;\n\n  const page = metadata.page ?? metadata.loc?.pageNumber ?? object?.page ?? object?.loc?.pageNumber;\n  const section = metadata.section ?? metadata.loc?.section ?? object?.section;\n  const rawUrl = metadata.url ?? object?.url;\n  const url = typeof rawUrl === 'string' && /^https?:\\/\\//i.test(rawUrl) ? rawUrl : '';\n  const location = [\n    page !== undefined && page !== null ? 'стр. ' + page : '',\n    typeof section === 'string' && section.trim() ? section.trim() : '',\n  ].filter(Boolean).join(', ');\n\n  const key = (name + '|' + location + '|' + url).toLowerCase();\n  if (seen.has(key)) return;\n  seen.add(key);\n  sources.push({ name, location, url });\n}\n\nconst rawSteps = json.intermediateSteps ?? json.intermediate_steps ?? [];\nconst steps = Array.isArray(rawSteps) ? rawSteps : (Array.isArray(rawSteps?.steps) ? rawSteps.steps : []);\n\nfunction collectFromSteps(onlyVector) {\n  for (const step of steps) {\n    const tool = String(step?.action?.tool ?? step?.action?.name ?? '').toLowerCase();\n    if (onlyVector && !/pgvector|vectorstore|vector_store/.test(tool)) continue;\n    walk(step?.observation ?? step?.result ?? step?.output, collectSource);\n  }\n}\n\ncollectFromSteps(true);\nif (!sources.length) collectFromSteps(false);\n\nreturn [{ json: { output: answer, sources } }];"
       },
-      "id": "c5d8d3d8-4a0c-4f6e-9a67-9db7c5f2d41a",
+      "id": "2f85b4c2-1c56-4499-9d2c-b6a1f929acb6",
       "name": "Prepare Chat and Document JSON",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -68,7 +67,6 @@
         "responseBody": "={{ JSON.stringify({ type: 'item', content: $json.output }) + '\\n' + JSON.stringify({ sources: $json.sources }) + '\\n' + JSON.stringify({ type: 'end' }) }}",
         "options": {
           "responseCode": 200,
-          "enableStreaming": false,
           "responseHeaders": {
             "entries": [
               {
@@ -80,7 +78,8 @@
                 "value": "no-store"
               }
             ]
-          }
+          },
+          "enableStreaming": false
         }
       },
       "type": "n8n-nodes-base.respondToWebhook",
@@ -89,7 +88,7 @@
         1040,
         0
       ],
-      "id": "d4e6a8b0-1c27-4f39-9b5a-7e0c2d3f4a91",
+      "id": "c8236c1b-1922-4600-afe8-210fc293543a",
       "name": "Respond Chat NDJSON"
     },
     {
@@ -103,18 +102,18 @@
         608,
         272
       ],
-      "id": "e11fe944-bf5d-4030-8027-23d37de1f16c",
+      "id": "d3c38c02-8d8b-4764-9927-7ca0b15bc30a",
       "name": "Postgres Chat Memory",
       "credentials": {
         "postgres": {
-          "id": "7eX80psVOtS98LHb",
+          "id": "JfbSH2HxU6vvJtda",
           "name": "Postgres account"
         }
       }
     },
     {
       "parameters": {
-        "model": "qwen3.8:27b-q4_K_M",
+        "model": "qwen2.5:7b-instruct",
         "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
@@ -123,11 +122,11 @@
         432,
         272
       ],
-      "id": "e65fbc89-4b88-40ef-82af-eb2935db46a5",
+      "id": "8fa70f88-ce44-4f00-8f78-2ac57274e48a",
       "name": "Ollama Chat Model",
       "credentials": {
         "ollamaApi": {
-          "id": "FBPMsOT9pgbZr08M",
+          "id": "ZtyIIH3VoSnayVjx",
           "name": "Ollama account"
         }
       }
@@ -140,7 +139,7 @@
         832,
         368
       ],
-      "id": "44202c3b-bb00-4cf6-854a-b662ee294450",
+      "id": "3120263e-e0d4-447b-84d2-aadad61fdbfa",
       "name": "Calculator"
     },
     {
@@ -153,11 +152,11 @@
         1360,
         496
       ],
-      "id": "c979ae96-c45f-49aa-9527-c5b0f88eeaf5",
+      "id": "1884d973-f05b-48bc-92a1-aae55eabec5c",
       "name": "Embeddings Ollama",
       "credentials": {
         "ollamaApi": {
-          "id": "FBPMsOT9pgbZr08M",
+          "id": "ZtyIIH3VoSnayVjx",
           "name": "Ollama account"
         }
       }
@@ -167,9 +166,8 @@
         "mode": "retrieve-as-tool",
         "toolDescription": "Используйте этот инструмент для поиска по документации и политикам компании. Всегда указывайте вопрос пользователя в качестве поискового запроса.\n\nОтвечай на вопросы о компании только на основе результатов инструмента поиска по документации.\n\nПравила ответа:\n- После каждого утверждения указывай источник в формате: [Название, стр. N, п. X.Y].\n- Используй только те файл, страницу и пункт, которые явно указаны в результатах поиска. Никогда не придумывай и не достраивай номера.\n- Если в результатах нет страницы или пункта, указывай только то, что есть, и отметь, что точное место не определено.\n- Не добавляй отдельный раздел «Источники»: интерфейс показывает источники в отдельной панели.\n- В названии источника игнорируй префикс DKC, id после него и расширения файлов; пиши только название.\n- Если ответа в найденных документах нет, так и скажи. Не отвечай из общих знаний.\n\nПример:\n«Отпуск оформляется за 14 дней до начала [Политика отпусков, стр. 7, п. 4.2].»",
         "topK": 8,
-        "options": {
-          "includeDocumentMetadata": true
-        }
+        "useReranker": true,
+        "options": {}
       },
       "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
       "typeVersion": 1.3,
@@ -177,11 +175,11 @@
         1344,
         256
       ],
-      "id": "01d8cce5-cbab-497e-a9c0-eab8ae55f4d5",
+      "id": "fdb90a3b-71a5-45ca-8597-52e8b59e6508",
       "name": "Postgres PGVector Store1",
       "credentials": {
         "postgres": {
-          "id": "7eX80psVOtS98LHb",
+          "id": "JfbSH2HxU6vvJtda",
           "name": "Postgres account"
         }
       }
@@ -289,17 +287,16 @@
       ]
     }
   },
-  "active": true,
+  "active": false,
   "settings": {
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "5ac8ada1-624b-42e0-b67b-741e0780060c",
+  "versionId": "55244bde-8050-4fa1-b3e8-dae649bcd9b6",
   "meta": {
-    "templateCredsSetupCompleted": true,
-    "instanceId": "6c43767e1c79a0a10d3209ec35723a1759026958f12b87d5ee6f42fb658e5ea1"
+    "instanceId": "7b8b080e9b915bcf0522ea98bbf976a27b188b642e2f4103e967811b3df1b645"
   },
   "nodeGroups": [],
-  "id": "9MPpGWujSvTL9de1",
+  "id": "LsPJ00VRSB12VWaB",
   "tags": []
 }

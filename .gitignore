@@ -5,5 +5,8 @@
 # Local secrets
 /.env
 
+#cache 
+*.pyc
+
 # Old per-folder instruction; the root AGENTS.md is now the single source
 /AGENTS.md
