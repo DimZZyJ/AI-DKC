@@ -1,0 +1,14 @@
+{
+  "marked": {
+    "version": "18.3.0",
+    "file": "marked.umd.js",
+    "tarball": "https://registry.npmjs.org/marked/-/marked-18.3.0.tgz",
+    "sha256": "f8c7f128939415995e2219e8a84bec42fab27f5980d22e361339e6901da5eadf"
+  },
+  "dompurify": {
+    "version": "3.5.0",
+    "file": "purify.min.js",
+    "tarball": "https://registry.npmjs.org/dompurify/-/dompurify-3.5.0.tgz",
+    "sha256": "f69a46022ab1f53e969c8ebbca98172c8995785a9b3be72ea4a12d25b1a1bf67"
+  }
+}

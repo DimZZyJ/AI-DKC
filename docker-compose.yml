@@ -193,3 +193,27 @@ services:
     networks:
       - default
 
+  # ---------------------------------------------------------------------------
+  # UI ассистента: статика + прокси в n8n. Хост 127.0.0.1:8082 -> контейнер 8081.
+  # Внутри compose OCR и review доступны по именам сервисов, а не через 127.0.0.1.
+  # ---------------------------------------------------------------------------
+  assistant-ui:
+    build: ./AssistantWebUI
+    container_name: assistant-ui
+    restart: unless-stopped
+    ports:
+      - "8082:8081"
+    environment:
+      - UI_BIND=0.0.0.0
+      - UI_PORT=8081
+      - CHAT_UPSTREAM=${CHAT_UPSTREAM:-http://n8n:5678/webhook/1f4f129e-e726-4ca9-a4fb-6799a80784e9/chat}
+      - CONTRACT_OCR_URL=http://text-extractor:8000/extract
+      - CONTRACT_REVIEW_URL=http://n8n:5678/webhook/dkc-contract-review-v1
+    depends_on:
+      n8n:
+        condition: service_started
+      text-extractor:
+        condition: service_healthy
+    networks:
+      - default
+
