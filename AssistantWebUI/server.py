@@ -20,7 +20,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-WEB = Path(__file__).resolve().parent / 'web'
 UPSTREAM = os.environ.get('CHAT_UPSTREAM', 'http://n8n:5678/webhook/dkc-assistant-chat')
 
 # Pilot limits come from the environment so client (via /api/config) and server stay in sync.
@@ -85,8 +84,6 @@ UI_CONFIG = ui_config()
 
 DIST = Path(os.environ.get('UI_DIST', str(Path(__file__).resolve().parent / 'ui' / 'dist')))
 STRICT_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-# Legacy web/ uses inline styles/scripts, so it can only be served with the old CSP.
-LEGACY_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 MIME_TYPES = {
     '.html': 'text/html; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
@@ -152,24 +149,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
-        csp = STRICT_CSP
         if path == '/health':
             body = b'{"status":"ok"}'
             mime = 'application/json'
         elif path == '/api/config':
             body = json.dumps(UI_CONFIG, ensure_ascii=False).encode()
             mime = 'application/json; charset=utf-8'
-        elif (DIST / 'index.html').is_file():
-            return self.serve_dist()
+        elif not (DIST / 'index.html').is_file():
+            return self.error_json(503, 'Фронтенд не собран. Выполните npm run build в AssistantWebUI/ui.')
         else:
-            # Fallback to the legacy static UI until ui/dist is built and web/ is removed.
-            names = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/chat-api.js': ('chat-api.js', 'text/javascript; charset=utf-8'), '/markdown.js': ('markdown.js', 'text/javascript; charset=utf-8'), '/vendor/marked.umd.js': ('vendor/marked.umd.js', 'text/javascript; charset=utf-8'), '/vendor/purify.min.js': ('vendor/purify.min.js', 'text/javascript; charset=utf-8'), '/contracts.js': ('contracts.js', 'text/javascript; charset=utf-8'), '/contracts.css': ('contracts.css', 'text/css; charset=utf-8'), '/dkc.png': ('dkc.png', 'image/png')}
-            if path not in names:
-                return self.error_json(404, 'Not found')
-            name, mime = names[path]
-            body = (WEB/name).read_bytes()
-            csp = LEGACY_CSP
-        self.send_response(200); self.headers_common(csp)
+            return self.serve_dist()
+        self.send_response(200); self.headers_common()
         self.send_header('Content-Type', mime); self.send_header('Content-Length', str(len(body)))
         self.end_headers(); self.wfile.write(body)
 

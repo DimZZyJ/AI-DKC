@@ -20,8 +20,18 @@ npm run dev   # http://127.0.0.1:5173, /api проксируется на http:/
 
 ```sh
 npm run build   # tsc --noEmit + vite build -> ui/dist (в git не попадает)
-npm test        # vitest: NDJSON-парсер, нормализация источников, очистка ответа
+npm test        # vitest: NDJSON-парсер, нормализация источников, очистка ответа, валидация договоров
 ```
+
+Тесты сервера (из `AssistantWebUI/`, `pypdf` не нужен):
+
+```sh
+python -m unittest test_server -v
+```
+
+`server.py` после сборки сам раздаёт `ui/dist`: `/` и несолешённые файлы — `no-store`,
+`/assets/*` — `immutable` со слабым ETag. Если `ui/dist/index.html` отсутствует, сервер
+отвечает 503 с подсказкой выполнить сборку.
 
 ## Конфигурация (единый источник лимитов)
 
@@ -51,15 +61,13 @@ npm test        # vitest: NDJSON-парсер, нормализация исто
 
 ## Статус этапов
 
-- M0–M4: каркас, `/api/config`, чат (стриминг NDJSON, источники, история в `sessionStorage`
-  `dkc-assistant-live-v1`, совместимая со старым UI), перенос проверки договоров, раздача
-  `ui/dist` из `server.py` (хэшированные ассеты с `immutable`, ETag/304), строгий CSP
-  без `unsafe-inline` и multi-stage Dockerfile — реализованы.
-- M5: удаление старого `web/`, тесты сервера, обновление AGENTS.md — в плане.
+- M0–M5 реализованы: каркас, `/api/config`, чат (стриминг NDJSON, источники, история в
+  `sessionStorage` `dkc-assistant-live-v1`), проверка договоров, раздача `ui/dist` со строгой
+  CSP без `unsafe-inline`, multi-stage Dockerfile, тесты (`npm test` + `python -m unittest
+  test_server`). Старый статический `web/` удалён.
 
-## Раздача статики (M4)
+## Переменная окружения раздачи
 
-После `npm run build` сервер отдаёт `ui/dist`: `/` и нет-хэшированные файлы — `no-store`,
-`/assets/*` — `public, max-age=31536000, immutable` с слабым ETag. Для старого `web/`
-(пока он не удалён) сервер строит HTML-ответы с прежней CSP `unsafe-inline` — этот режим
-включается автоматически, если `ui/dist/index.html` отсутствует (например, `UI_DIST=`несуществующий-путь`).
+| Переменная | По умолчанию | Смысл |
+| --- | --- | --- |
+| `UI_DIST` | `ui/dist` | каталог собранного SPA |

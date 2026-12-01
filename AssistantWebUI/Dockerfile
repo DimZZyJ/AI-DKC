@@ -25,8 +25,6 @@ WORKDIR /app
 RUN pip install --no-cache-dir pypdf==5.1.0
 
 COPY server.py contract_review.py ./
-# Старый статический UI остаётся запасным вариантом, пока не удалён web/ (этап M5).
-COPY web ./web
 COPY --from=ui-build /ui/dist ./ui/dist
 
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
