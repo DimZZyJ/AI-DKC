@@ -1,8 +1,8 @@
-version: '3.8'
-
 services:
   ollama:
-    image: ollama/ollama
+    # Пinned: Ollama не поддерживает reranker-модели (ollama/ollama#3368);
+    # апгрейд версии реранк не включает, фиксировано для воспроизводимости.
+    image: ollama/ollama:0.40.19
     container_name: ollama
     restart: unless-stopped
     ports:
@@ -21,7 +21,6 @@ services:
       ollama serve &
       sleep 5 &&
       ollama pull bge-m3 &&
-      ollama pull qllama/bge-reranker-v2-m3 &&
       ollama pull qwen2.5:7b-instruct &&
       wait
       "
@@ -44,7 +43,8 @@ services:
       - ollama
 
   n8n:
-    image: n8nio/n8n
+    # Версия пинится вместе с n8nio/runners ниже — они должны совпадать.
+    image: n8nio/n8n:2.39.5
     container_name: n8n
     restart: unless-stopped
     ports:
@@ -78,7 +78,7 @@ services:
   # Отдельный runner для Code node. Версия образа должна совпадать с n8n.
   # Токен берётся из .env, в репозитории секретов нет.
   task-runners:
-    image: n8nio/runners
+    image: n8nio/runners:2.39.5
     container_name: n8n-task-runners
     restart: unless-stopped
     environment:
