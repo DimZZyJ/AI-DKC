@@ -2,5 +2,8 @@
 /data/
 /files/
 
+# Local secrets
+/.env
+
 # Old per-folder instruction; the root AGENTS.md is now the single source
 /AGENTS.md
