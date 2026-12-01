@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, RefObject } from 'react';
 import type { Answer, ChatSource, UiMode } from '../types';
+import { ContractIssues } from '../features/contracts/ContractIssues';
+import type { PanelHooks } from '../features/contracts/store';
 
 type Props = {
   mode: UiMode;
@@ -8,6 +10,7 @@ type Props = {
   answer: Answer | null;
   mainRef: RefObject<HTMLElement>;
   closeRef: RefObject<HTMLButtonElement>;
+  panel: PanelHooks;
   onOpen: (trigger: HTMLElement | null, focus: boolean) => void;
   onClose: (restoreFocus: boolean) => void;
 };
@@ -38,7 +41,7 @@ function SourceCard({ source }: { source: ChatSource }) {
   );
 }
 
-export function SourcesPanel({ mode, open, answer, mainRef, closeRef, onOpen, onClose }: Props) {
+export function SourcesPanel({ mode, open, answer, mainRef, closeRef, panel, onOpen, onClose }: Props) {
   const [width, setWidth] = useState(370);
   const dragStart = useRef<{ x: number; width: number } | null>(null);
   const handleRef = useRef<HTMLDivElement>(null);
@@ -137,14 +140,14 @@ export function SourcesPanel({ mode, open, answer, mainRef, closeRef, onOpen, on
       />
       <section className="sources-panel" id="sourcesPanel" aria-labelledby="sourcesHeading" hidden={!open}>
         <div className="sources-header">
-          <h2 id="sourcesHeading">Источники ответа</h2>
+          <h2 id="sourcesHeading">{mode === 'contracts' ? 'Замечания к договору' : 'Источники ответа'}</h2>
           <button className="icon" ref={closeRef} type="button" aria-label="Скрыть панель" title="Скрыть панель" onClick={() => onClose(true)}>
             ✕
           </button>
         </div>
         <div id="sourcesList">
           {mode === 'contracts' ? (
-            <p className="sources-empty">Замечания к договору появятся здесь после подключения модуля проверки.</p>
+            <ContractIssues panel={panel} />
           ) : sources.length ? (
             sources.map((source, index) => <SourceCard key={index} source={source} />)
           ) : (

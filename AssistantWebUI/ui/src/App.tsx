@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConfigProvider } from './shared/api/config';
 import { useChatStore } from './features/chat/store';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
-import { ChatArea, ContractsPlaceholder, DockArea } from './components/ChatView';
+import { ChatArea, DockArea } from './components/ChatView';
+import { ContractView } from './features/contracts/ContractView';
 import { SourcesPanel } from './components/SourcesPanel';
 import { Modal, type ModalContent } from './components/Modal';
 import type { ProjectItem, UiMode } from './types';
@@ -44,6 +45,14 @@ function Shell() {
     if (restoreFocus && triggerRef.current?.isConnected) triggerRef.current.focus();
     triggerRef.current = null;
   };
+
+  const panel = useMemo(
+    () => ({
+      openPanel: () => openSources(toggleRef.current, false),
+      closePanel: () => closeSources(),
+    }),
+    [],
+  );
 
   useEffect(() => {
     if (sourcesOpen && focusOnOpen.current) {
@@ -115,7 +124,7 @@ function Shell() {
         />
         <main ref={mainRef}>
           <div className="viewport" id="viewport" ref={viewportRef}>
-            {mode === 'assistant' ? <ChatArea viewportRef={viewportRef} /> : <ContractsPlaceholder />}
+            {mode === 'assistant' ? <ChatArea viewportRef={viewportRef} /> : <ContractView panel={panel} />}
           </div>
           {mode === 'assistant' && <DockArea />}
           <SourcesPanel
@@ -124,6 +133,7 @@ function Shell() {
             answer={currentAnswer}
             mainRef={mainRef}
             closeRef={closeRef}
+            panel={panel}
             onOpen={openSources}
             onClose={closeSources}
           />

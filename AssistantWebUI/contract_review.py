@@ -202,7 +202,8 @@ def extract(payload):
 
 def bounded_extract(payload):
     try:
-        p = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--extract'], input=json.dumps(payload).encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=EXTRACT_TIMEOUT)
+        # UTF-8 on both sides: Cyrillic text must survive even when the parent locale is cp1251 (Windows).
+        p = subprocess.run([sys.executable, str(Path(__file__).resolve()), '--extract'], input=json.dumps(payload), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=EXTRACT_TIMEOUT, encoding='utf-8', env=dict(os.environ, PYTHONIOENCODING='utf-8'))
         result = json.loads(p.stdout)
     except subprocess.TimeoutExpired:
         raise ContractError('Извлечение текста заняло слишком много времени. Попробуйте меньший файл')

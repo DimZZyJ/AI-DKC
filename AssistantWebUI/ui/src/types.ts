@@ -1,5 +1,27 @@
 export type ChatSource = { name: string; location: string; url: string; excerpt: string };
 
+export type ContractBlock = { id: string; text: string; location: string };
+
+export type ContractDocument = { name: string; blocks: ContractBlock[] };
+
+export type ContractIssue = {
+  id: string;
+  block_id: string;
+  quote: string;
+  title: string;
+  location: string;
+  comment: string;
+  suggestion: string;
+  severity: string;
+};
+
+export type ContractResult = {
+  issues: ContractIssue[];
+  summary: string;
+  warnings: string[];
+  scope: string;
+};
+
 export type AnswerKind = 'answer' | 'error' | 'conflict' | 'missing';
 
 export type Answer = {

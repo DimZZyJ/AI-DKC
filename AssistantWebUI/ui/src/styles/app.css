@@ -195,6 +195,3 @@ main.resizing-sources { user-select: none; cursor: ew-resize; }
 /* New UI states */
 .boot { min-height: 100dvh; display: grid; place-content: center; gap: 14px; justify-items: start; color: var(--muted); padding: 24px; }
 .boot h1 { font-size: 20px; font-weight: 600; margin: 0; }
-.contracts-placeholder { max-width: 700px; margin: auto; padding: 40px 24px; line-height: 1.6; }
-.contracts-placeholder h1 { font-weight: 650; }
-.contracts-placeholder p { color: var(--muted); }

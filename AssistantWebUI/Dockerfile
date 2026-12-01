@@ -1,3 +1,15 @@
+# Этап 1: сборка SPA (Vite). Этап 2: stdlib-сервер раздаёт /api, /api/config и ui/dist.
+FROM node:22-alpine AS ui-build
+
+WORKDIR /ui
+
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY ui/ ./
+RUN npm run build
+
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,11 +21,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Единственная сторонняя зависимость UI: разбор PDF при проверке договоров.
+# Единственная сторонняя Python-зависимость UI: разбор PDF при проверке договоров.
 RUN pip install --no-cache-dir pypdf==5.1.0
 
 COPY server.py contract_review.py ./
+# Старый статический UI остаётся запасным вариантом, пока не удалён web/ (этап M5).
 COPY web ./web
+COPY --from=ui-build /ui/dist ./ui/dist
 
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser

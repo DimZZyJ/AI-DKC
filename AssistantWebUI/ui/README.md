@@ -45,13 +45,21 @@ npm test        # vitest: NDJSON-парсер, нормализация исто
 | `CONTRACT_REVIEW_MAX_BODY_BYTES` | 140000 | тело /api/contracts/review |
 | `UI_SAMPLE_QUESTIONS` | 3 типовых вопроса | примеры на стартовом экране, разделитель `\|` |
 | `UI_PROJECTS_JSON` | 4 пункта меню | JSON-массив пунктов сайдбара |
+| `UI_DIST` | `ui/dist` | каталог собранного SPA; если `index.html` там нет, сервер отдаёт старый whitelist из `web/` |
 
 Лимиты пилота по-прежнему меняются синхронно с возможностями n8n workflow (см. AGENTS.md).
 
 ## Статус этапов
 
-- M0–M2: каркас, `/api/config`, чат (стриминг NDJSON, источники, история в `sessionStorage`
-  `dkc-assistant-live-v1`, совместимая со старым UI) — реализованы.
-- M3: перенос проверки договоров — в плане.
-- M4: раздача `ui/dist` из `server.py` и CSP без `unsafe-inline` — в плане.
+- M0–M4: каркас, `/api/config`, чат (стриминг NDJSON, источники, история в `sessionStorage`
+  `dkc-assistant-live-v1`, совместимая со старым UI), перенос проверки договоров, раздача
+  `ui/dist` из `server.py` (хэшированные ассеты с `immutable`, ETag/304), строгий CSP
+  без `unsafe-inline` и multi-stage Dockerfile — реализованы.
 - M5: удаление старого `web/`, тесты сервера, обновление AGENTS.md — в плане.
+
+## Раздача статики (M4)
+
+После `npm run build` сервер отдаёт `ui/dist`: `/` и нет-хэшированные файлы — `no-store`,
+`/assets/*` — `public, max-age=31536000, immutable` с слабым ETag. Для старого `web/`
+(пока он не удалён) сервер строит HTML-ответы с прежней CSP `unsafe-inline` — этот режим
+включается автоматически, если `ui/dist/index.html` отсутствует (например, `UI_DIST=`несуществующий-путь`).

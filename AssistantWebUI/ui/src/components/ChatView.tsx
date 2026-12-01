@@ -76,15 +76,3 @@ export function DockArea() {
     </div>
   );
 }
-
-export function ContractsPlaceholder() {
-  return (
-    <section className="contracts-placeholder">
-      <h1>Проверка договоров</h1>
-      <p>
-        Модуль проверки подключается следующим этапом: загрузка DOCX/PDF, блоки текста и замечания
-        появятся здесь. Юридические оговорки и предупреждения об OCR будут перенесены без изменений.
-      </p>
-    </section>
-  );
-}

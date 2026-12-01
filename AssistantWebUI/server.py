@@ -83,6 +83,21 @@ def ui_config():
 
 UI_CONFIG = ui_config()
 
+DIST = Path(os.environ.get('UI_DIST', str(Path(__file__).resolve().parent / 'ui' / 'dist')))
+STRICT_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+# Legacy web/ uses inline styles/scripts, so it can only be served with the old CSP.
+LEGACY_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+MIME_TYPES = {
+    '.html': 'text/html; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.ico': 'image/x-icon',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+}
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     server_version = 'AssistantUI'
@@ -91,11 +106,11 @@ class Handler(BaseHTTPRequestHandler):
         # Do not put questions, response bodies or session IDs into access logs.
         print('%s %s' % (self.command, self.path.split('?')[0]), flush=True)
 
-    def headers_common(self):
+    def headers_common(self, csp=STRICT_CSP, cache='no-store'):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Cache-Control', 'no-store')
-        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header('Cache-Control', cache)
+        self.send_header('Content-Security-Policy', csp)
 
     def error_json(self, code, text):
         body = json.dumps({'error': text}).encode()
@@ -104,21 +119,57 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.end_headers(); self.wfile.write(body)
 
+    def serve_dist(self):
+        # Single-page build from ui/dist: hashed assets under /assets/ are cached for a year,
+        # everything else (index.html, logos) is revalidated via weak ETag.
+        path = urlsplit(self.path).path
+        rel = 'index.html' if path in ('/', '/index.html') else path.lstrip('/')
+        root = DIST.resolve()
+        try:
+            target = (root / rel).resolve()
+            target.relative_to(root)
+        except (ValueError, OSError):
+            return self.error_json(404, 'Not found')
+        if not target.is_file():
+            return self.error_json(404, 'Not found')
+        stat = target.stat()
+        etag = 'W/"%x-%x"' % (stat.st_mtime_ns, stat.st_size)
+        cache = 'public, max-age=31536000, immutable' if rel.startswith('assets/') else 'no-store'
+        if self.headers.get('If-None-Match') == etag:
+            self.send_response(304)
+            self.headers_common(cache=cache)
+            self.send_header('ETag', etag)
+            self.end_headers()
+            return
+        body = target.read_bytes()
+        self.send_response(200)
+        self.headers_common(cache=cache)
+        self.send_header('ETag', etag)
+        self.send_header('Content-Type', MIME_TYPES.get(target.suffix.lower(), 'application/octet-stream'))
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         path = urlsplit(self.path).path
+        csp = STRICT_CSP
         if path == '/health':
             body = b'{"status":"ok"}'
             mime = 'application/json'
         elif path == '/api/config':
             body = json.dumps(UI_CONFIG, ensure_ascii=False).encode()
             mime = 'application/json; charset=utf-8'
+        elif (DIST / 'index.html').is_file():
+            return self.serve_dist()
         else:
+            # Fallback to the legacy static UI until ui/dist is built and web/ is removed.
             names = {'/': ('index.html', 'text/html; charset=utf-8'), '/index.html': ('index.html', 'text/html; charset=utf-8'), '/chat-api.js': ('chat-api.js', 'text/javascript; charset=utf-8'), '/markdown.js': ('markdown.js', 'text/javascript; charset=utf-8'), '/vendor/marked.umd.js': ('vendor/marked.umd.js', 'text/javascript; charset=utf-8'), '/vendor/purify.min.js': ('vendor/purify.min.js', 'text/javascript; charset=utf-8'), '/contracts.js': ('contracts.js', 'text/javascript; charset=utf-8'), '/contracts.css': ('contracts.css', 'text/css; charset=utf-8'), '/dkc.png': ('dkc.png', 'image/png')}
             if path not in names:
                 return self.error_json(404, 'Not found')
             name, mime = names[path]
             body = (WEB/name).read_bytes()
-        self.send_response(200); self.headers_common()
+            csp = LEGACY_CSP
+        self.send_response(200); self.headers_common(csp)
         self.send_header('Content-Type', mime); self.send_header('Content-Length', str(len(body)))
         self.end_headers(); self.wfile.write(body)
 
