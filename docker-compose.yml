@@ -206,7 +206,7 @@ services:
     environment:
       - UI_BIND=0.0.0.0
       - UI_PORT=8081
-      - CHAT_UPSTREAM=${CHAT_UPSTREAM:-http://n8n:5678/webhook/1f4f129e-e726-4ca9-a4fb-6799a80784e9/chat}
+      - CHAT_UPSTREAM=${CHAT_UPSTREAM:-http://n8n:5678/webhook/dkc-assistant-chat}
       - CONTRACT_OCR_URL=http://text-extractor:8000/extract
       - CONTRACT_REVIEW_URL=http://n8n:5678/webhook/dkc-contract-review-v1
     depends_on:

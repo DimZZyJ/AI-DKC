@@ -3,31 +3,33 @@
   "nodes": [
     {
       "parameters": {
-        "public": true,
-        "initialMessages": "Чем могу помочь ?",
-        "availableInChat": true,
-        "agentName": "ДКС",
-        "suggestedPrompts": {
-          "prompts": []
-        },
-        "options": {
-          "allowFileUploads": true,
-          "allowedFilesMimeTypes": "text/csv",
-          "subtitle": "Здесь что бы ответить на вопросы 24/7",
-          "title": "ДКС помошник",
-          "responseMode": "lastNode"
-        }
+        "httpMethod": "POST",
+        "path": "dkc-assistant-chat",
+        "responseMode": "responseNode",
+        "options": {}
       },
-      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
-      "typeVersion": 1.4,
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
       "position": [
         0,
         0
       ],
-      "id": "fe25d7b9-9a31-4b00-a652-72f9c2fce55c",
-      "name": "When chat message received",
-      "webhookId": "1f4f129e-e726-4ca9-a4fb-6799a80784e9",
-      "alwaysOutputData": true
+      "id": "9a1f0c22-7d34-4a10-9c61-4e2b6f8a1101",
+      "name": "Chat Webhook",
+      "webhookId": "2f3b8d54-6a71-4c09-9a2e-8d4f1c0b7e55"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first()?.json?.body ?? {};\nconst chatInput = typeof body.chatInput === 'string' ? body.chatInput : '';\nconst sessionId = typeof body.sessionId === 'string' ? body.sessionId : '';\nreturn [{ json: { chatInput, sessionId, action: 'sendMessage' } }];"
+      },
+      "id": "b7c2e491-3d05-4f68-8a11-6c9f0d2e4a72",
+      "name": "Prepare Webhook Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        248,
+        0
+      ]
     },
     {
       "parameters": {
@@ -49,7 +51,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const item = $input.first();\nconst json = item?.json ?? {};\n\nlet answer = json.output ?? json.text ?? json.response ?? '';\nif (typeof answer === 'object' && answer !== null) answer = JSON.stringify(answer);\nanswer = String(answer).trim();\n\nfunction parseMaybeJson(value) {\n  if (typeof value !== 'string') return value;\n  const text = value.trim();\n  if (!text || !['{', '[', '\"'].includes(text[0])) return value;\n  try {\n    return JSON.parse(text);\n  } catch (error) {\n    return value;\n  }\n}\n\nfunction walk(value, visit) {\n  if (value === null || value === undefined) return;\n\n  if (typeof value === 'string') {\n    const parsed = parseMaybeJson(value);\n    if (parsed !== value) walk(parsed, visit);\n    return;\n  }\n\n  if (Array.isArray(value)) {\n    for (const entry of value) walk(entry, visit);\n    return;\n  }\n\n  if (typeof value === 'object') {\n    visit(value);\n    for (const child of Object.values(value)) walk(child, visit);\n  }\n}\n\nconst NAME_KEYS = [\n  'filename',\n  'fileName',\n  'file_name',\n  'documentName',\n  'document_name',\n  'document',\n  'file',\n  'source',\n  'title',\n  'name',\n  'path',\n  'filePath',\n  'file_path',\n];\n\nfunction cleanName(value) {\n  let name = String(value ?? '').trim();\n  if (!name) return '';\n\n  const separator = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\\\'));\n  if (separator >= 0) name = name.slice(separator + 1);\n\n  name = name.replace(/^DKC[\\s_-]*(?:ID[\\s_-]*)?\\d+[\\s_-]*/i, '');\n\n  let previous;\n  do {\n    previous = name;\n    name = name.replace(/\\.[A-Za-z0-9]{1,10}$/, '');\n  } while (name !== previous);\n\n  return name.trim();\n}\n\nconst documents = [];\nconst seen = new Set();\nconst steps = Array.isArray(json.intermediateSteps) ? json.intermediateSteps : [];\n\nfor (const step of steps) {\n  const tool = String(step?.action?.tool ?? step?.action?.name ?? '').toLowerCase();\n  if (!/pgvector|vectorstore|vector_store/.test(tool)) continue;\n\n  walk(step?.observation, (object) => {\n    const candidates = [object.metadata, object].filter(Boolean);\n\n    for (const candidate of candidates) {\n      for (const key of NAME_KEYS) {\n        const raw = candidate?.[key];\n        if (typeof raw !== 'string' && typeof raw !== 'number') continue;\n\n        const name = cleanName(raw);\n        const dedupeKey = name.toLowerCase();\n        if (!name || seen.has(dedupeKey)) continue;\n\n        seen.add(dedupeKey);\n        documents.push(name);\n      }\n    }\n  });\n}\n\nreturn [{ json: { output: answer, documents } }];"
+        "jsCode": "const item = $input.first();\nconst json = item?.json ?? {};\n\nfunction asText(value) {\n  if (value === null || value === undefined) return '';\n  if (typeof value === 'string') return value;\n  if (Array.isArray(value)) return value.map(asText).join('');\n  if (typeof value === 'object') {\n    if (value.content !== undefined && value.content !== value) return asText(value.content);\n    if (typeof value.text === 'string') return value.text;\n    try { return JSON.stringify(value); } catch (error) { return ''; }\n  }\n  return String(value);\n}\n\nlet answer = asText(json.output ?? json.text ?? json.response ?? '').trim();\n\nfunction parseMaybeJson(value) {\n  if (typeof value !== 'string') return value;\n  const text = value.trim();\n  if (!text || !['{', '[', '\"'].includes(text[0])) return value;\n  try { return JSON.parse(text); } catch (error) { return value; }\n}\n\nfunction walk(value, visit) {\n  if (value === null || value === undefined) return;\n  if (typeof value === 'string') {\n    const parsed = parseMaybeJson(value);\n    if (parsed !== value) walk(parsed, visit);\n    return;\n  }\n  if (Array.isArray(value)) {\n    for (const entry of value) walk(entry, visit);\n    return;\n  }\n  if (typeof value === 'object') {\n    visit(value);\n    for (const child of Object.values(value)) walk(child, visit);\n  }\n}\n\nfunction cleanName(value) {\n  let name = asText(value).trim();\n  if (!name) return '';\n  const separator = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\\\'));\n  if (separator >= 0) name = name.slice(separator + 1);\n  name = name.replace(/^DKC[\\s_-]*(?:ID[\\s_-]*)?\\d+[\\s_-]*/i, '');\n  let previous;\n  do {\n    previous = name;\n    name = name.replace(/\\.[A-Za-z0-9]{1,10}$/, '');\n  } while (name !== previous);\n  return name.trim();\n}\n\nconst NAME_KEYS = ['filename', 'fileName', 'file_name', 'documentName', 'document_name', 'source', 'title'];\nconst sources = [];\nconst seen = new Set();\n\nfunction collectSource(object) {\n  const metadata = object && typeof object === 'object' && object.metadata && typeof object.metadata === 'object' ? object.metadata : object;\n  if (!metadata || typeof metadata !== 'object') return;\n\n  let raw = '';\n  for (const key of NAME_KEYS) {\n    const value = metadata[key];\n    if (typeof value === 'string' || typeof value === 'number') {\n      raw = value;\n      break;\n    }\n  }\n  const name = cleanName(raw);\n  if (!name) return;\n\n  const page = metadata.page ?? metadata.loc?.pageNumber ?? object?.page ?? object?.loc?.pageNumber;\n  const section = metadata.section ?? metadata.loc?.section ?? object?.section;\n  const rawUrl = metadata.url ?? object?.url;\n  const url = typeof rawUrl === 'string' && /^https?:\\/\\//i.test(rawUrl) ? rawUrl : '';\n  const location = [\n    page !== undefined && page !== null ? 'стр. ' + page : '',\n    typeof section === 'string' && section.trim() ? section.trim() : '',\n  ].filter(Boolean).join(', ');\n\n  const key = (name + '|' + location + '|' + url).toLowerCase();\n  if (seen.has(key)) return;\n  seen.add(key);\n  sources.push({ name, location, url });\n}\n\nconst rawSteps = json.intermediateSteps ?? json.intermediate_steps ?? [];\nconst steps = Array.isArray(rawSteps) ? rawSteps : (Array.isArray(rawSteps?.steps) ? rawSteps.steps : []);\n\nfunction collectFromSteps(onlyVector) {\n  for (const step of steps) {\n    const tool = String(step?.action?.tool ?? step?.action?.name ?? '').toLowerCase();\n    if (onlyVector && !/pgvector|vectorstore|vector_store/.test(tool)) continue;\n    walk(step?.observation ?? step?.result ?? step?.output, collectSource);\n  }\n}\n\ncollectFromSteps(true);\nif (!sources.length) collectFromSteps(false);\n\nreturn [{ json: { output: answer, sources } }];"
       },
       "id": "c5d8d3d8-4a0c-4f6e-9a67-9db7c5f2d41a",
       "name": "Prepare Chat and Document JSON",
@@ -61,7 +63,40 @@
       ]
     },
     {
-      "parameters": {},
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ JSON.stringify({ type: 'item', content: $json.output }) + '\\n' + JSON.stringify({ sources: $json.sources }) + '\\n' + JSON.stringify({ type: 'end' }) }}",
+        "options": {
+          "responseCode": 200,
+          "enableStreaming": false,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/x-ndjson; charset=utf-8"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1040,
+        0
+      ],
+      "id": "d4e6a8b0-1c27-4f39-9b5a-7e0c2d3f4a91",
+      "name": "Respond Chat NDJSON"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Prepare Webhook Input').item.json.sessionId }}"
+      },
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.3,
       "position": [
@@ -130,7 +165,7 @@
     {
       "parameters": {
         "mode": "retrieve-as-tool",
-        "toolDescription": "Используйте этот инструмент для поиска по документации и политикам компании. Всегда указывайте вопрос пользователя в качестве поискового запроса.\n\nОтвечай на вопросы о компании только на основе результатов инструмента поиска по документации.\n\nПравила ответа:\n- После каждого утверждения указывай источник в формате: [Название, стр. N, п. X.Y].\n- Используй только те файл, страницу и пункт, которые явно указаны в результатах поиска. Никогда не придумывай и не достраивай номера.\n- Если в результатах нет страницы или пункта, указывай только то, что есть, и отметь, что точное место не определено.\n- В конце ответа выведи список использованных источников.\n- В названии источника игнорируй префикс DKC, id после него и расширения файлов; пиши только название.\n- Если ответа в найденных документах нет, так и скажи. Не отвечай из общих знаний.\n\nПример:\n«Отпуск оформляется за 14 дней до начала [Политика отпусков, стр. 7, п. 4.2].»",
+        "toolDescription": "Используйте этот инструмент для поиска по документации и политикам компании. Всегда указывайте вопрос пользователя в качестве поискового запроса.\n\nОтвечай на вопросы о компании только на основе результатов инструмента поиска по документации.\n\nПравила ответа:\n- После каждого утверждения указывай источник в формате: [Название, стр. N, п. X.Y].\n- Используй только те файл, страницу и пункт, которые явно указаны в результатах поиска. Никогда не придумывай и не достраивай номера.\n- Если в результатах нет страницы или пункта, указывай только то, что есть, и отметь, что точное место не определено.\n- Не добавляй отдельный раздел «Источники»: интерфейс показывает источники в отдельной панели.\n- В названии источника игнорируй префикс DKC, id после него и расширения файлов; пиши только название.\n- Если ответа в найденных документах нет, так и скажи. Не отвечай из общих знаний.\n\nПример:\n«Отпуск оформляется за 14 дней до начала [Политика отпусков, стр. 7, п. 4.2].»",
         "topK": 8,
         "options": {
           "includeDocumentMetadata": true
@@ -154,17 +189,6 @@
   ],
   "pinData": {},
   "connections": {
-    "When chat message received": {
-      "main": [
-        [
-          {
-            "node": "AI Agent",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Postgres Chat Memory": {
       "ai_memory": [
         [
@@ -225,6 +249,39 @@
         [
           {
             "node": "Prepare Chat and Document JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare Webhook Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Webhook Input": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Chat and Document JSON": {
+      "main": [
+        [
+          {
+            "node": "Respond Chat NDJSON",
             "type": "main",
             "index": 0
           }

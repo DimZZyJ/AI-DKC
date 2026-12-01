@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 WEB = Path(__file__).resolve().parent / 'web'
-UPSTREAM = os.environ.get('CHAT_UPSTREAM', 'http://n8n:5678/webhook/REPLACE_WITH_IMPORTED_WEBHOOK/chat')
+UPSTREAM = os.environ.get('CHAT_UPSTREAM', 'http://n8n:5678/webhook/dkc-assistant-chat')
 SLOTS = threading.BoundedSemaphore(12)
 CONTRACT_SLOTS = threading.BoundedSemaphore(1)
 
