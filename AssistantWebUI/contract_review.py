@@ -16,13 +16,27 @@ from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
-MAX_FILE = 5 * 1024 * 1024
-MAX_TEXT = 12000
+
+def env_int(name, default):
+    try:
+        return int(os.environ.get(name, '') or default)
+    except ValueError:
+        return default
+
+
+def grouped(n):
+    return f'{n:,}'.replace(',', ' ')
+
+# Pilot limits are env-driven and published to the client through GET /api/config in server.py.
+MAX_FILE = env_int('CONTRACT_MAX_FILE_MB', 5) * 1024 * 1024
+MAX_TEXT = env_int('CONTRACT_MAX_TEXT_CHARS', 12000)
+MAX_PAGES = env_int('CONTRACT_MAX_PAGES', 30)
 REVIEW_PATH = '/webhook/dkc-contract-review-v1'
 OCR_URL = os.getenv('CONTRACT_OCR_URL', 'http://127.0.0.1:18000/extract')
 REVIEW_URL = os.getenv('CONTRACT_REVIEW_URL', 'http://127.0.0.1:8080' + REVIEW_PATH)
-EXTRACT_TIMEOUT = 180
-OCR_PAGE_TIMEOUT = 45
+EXTRACT_TIMEOUT = env_int('CONTRACT_EXTRACT_TIMEOUT_S', 180)
+OCR_PAGE_TIMEOUT = env_int('CONTRACT_OCR_PAGE_TIMEOUT_S', 45)
+REVIEW_TIMEOUT = env_int('CONTRACT_REVIEW_TIMEOUT_S', 280)
 
 class ContractError(ValueError):
     pass
@@ -56,7 +70,7 @@ def validate_document(d):
         total += len(b['text'])
         ids.add(b['id'])
     if total > MAX_TEXT:
-        raise ContractError(f'В документе {total:,} символов. Пилот проверяет до 12 000 за один запуск. Загрузите отдельный раздел, текст не был обрезан.')
+        raise ContractError(f'В документе {grouped(total)} символов. Пилот проверяет до {grouped(MAX_TEXT)} за один запуск. Загрузите отдельный раздел, текст не был обрезан.')
     return {'name': d['name'], 'blocks': blocks}
 
 def has_large_image(page):
@@ -122,7 +136,7 @@ def extract(payload):
     except (ValueError, TypeError, binascii.Error):
         raise ContractError('Не удалось прочитать файл')
     if not 0 < len(data) <= MAX_FILE:
-        raise ContractError('Размер файла должен быть от 1 байта до 5 МБ')
+        raise ContractError(f'Размер файла должен быть от 1 байта до {MAX_FILE // (1024 * 1024)} МБ')
     blocks, warnings = [], []
     deadline = time.monotonic() + EXTRACT_TIMEOUT - 10
     def add(text, location):
@@ -160,8 +174,8 @@ def extract(payload):
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted:
             raise ContractError('PDF защищён паролем. Загрузите открытый документ')
-        if len(reader.pages) > 30:
-            raise ContractError('Пилот принимает PDF до 30 страниц')
+        if len(reader.pages) > MAX_PAGES:
+            raise ContractError(f'Пилот принимает PDF до {MAX_PAGES} страниц')
         ocr_pages = []
         for i, page in enumerate(reader.pages, 1):
             try:
@@ -200,7 +214,7 @@ def bounded_extract(payload):
 
 def review(payload):
     document = validate_document(payload.get('document'))
-    conn, path = _http_target(REVIEW_URL, timeout=280)
+    conn, path = _http_target(REVIEW_URL, timeout=REVIEW_TIMEOUT)
     try:
         conn.request('POST', path, body=json.dumps({'document': document}).encode(), headers={'Content-Type': 'application/json'})
         response = conn.getresponse()
