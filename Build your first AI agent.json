@@ -14,7 +14,8 @@
           "allowFileUploads": true,
           "allowedFilesMimeTypes": "text/csv",
           "subtitle": "Здесь что бы ответить на вопросы 24/7",
-          "title": "ДКС помошник"
+          "title": "ДКС помошник",
+          "responseMode": "lastNode"
         }
       },
       "type": "@n8n/n8n-nodes-langchain.chatTrigger",
@@ -30,8 +31,11 @@
     },
     {
       "parameters": {
-        "hasOutputParser": true,
-        "options": {}
+        "hasOutputParser": false,
+        "options": {
+          "returnIntermediateSteps": true,
+          "enableStreaming": false
+        }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
@@ -42,6 +46,19 @@
       "id": "800980f5-6ccb-4aaf-b341-7b0fd726cac8",
       "name": "AI Agent",
       "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nconst json = item?.json ?? {};\n\nlet answer = json.output ?? json.text ?? json.response ?? '';\nif (typeof answer === 'object' && answer !== null) answer = JSON.stringify(answer);\nanswer = String(answer).trim();\n\nfunction parseMaybeJson(value) {\n  if (typeof value !== 'string') return value;\n  const text = value.trim();\n  if (!text || !['{', '[', '\"'].includes(text[0])) return value;\n  try {\n    return JSON.parse(text);\n  } catch (error) {\n    return value;\n  }\n}\n\nfunction walk(value, visit) {\n  if (value === null || value === undefined) return;\n\n  if (typeof value === 'string') {\n    const parsed = parseMaybeJson(value);\n    if (parsed !== value) walk(parsed, visit);\n    return;\n  }\n\n  if (Array.isArray(value)) {\n    for (const entry of value) walk(entry, visit);\n    return;\n  }\n\n  if (typeof value === 'object') {\n    visit(value);\n    for (const child of Object.values(value)) walk(child, visit);\n  }\n}\n\nconst NAME_KEYS = [\n  'filename',\n  'fileName',\n  'file_name',\n  'documentName',\n  'document_name',\n  'document',\n  'file',\n  'source',\n  'title',\n  'name',\n  'path',\n  'filePath',\n  'file_path',\n];\n\nfunction cleanName(value) {\n  let name = String(value ?? '').trim();\n  if (!name) return '';\n\n  const separator = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\\\'));\n  if (separator >= 0) name = name.slice(separator + 1);\n\n  name = name.replace(/^DKC[\\s_-]*(?:ID[\\s_-]*)?\\d+[\\s_-]*/i, '');\n\n  let previous;\n  do {\n    previous = name;\n    name = name.replace(/\\.[A-Za-z0-9]{1,10}$/, '');\n  } while (name !== previous);\n\n  return name.trim();\n}\n\nconst documents = [];\nconst seen = new Set();\nconst steps = Array.isArray(json.intermediateSteps) ? json.intermediateSteps : [];\n\nfor (const step of steps) {\n  const tool = String(step?.action?.tool ?? step?.action?.name ?? '').toLowerCase();\n  if (!/pgvector|vectorstore|vector_store/.test(tool)) continue;\n\n  walk(step?.observation, (object) => {\n    const candidates = [object.metadata, object].filter(Boolean);\n\n    for (const candidate of candidates) {\n      for (const key of NAME_KEYS) {\n        const raw = candidate?.[key];\n        if (typeof raw !== 'string' && typeof raw !== 'number') continue;\n\n        const name = cleanName(raw);\n        const dedupeKey = name.toLowerCase();\n        if (!name || seen.has(dedupeKey)) continue;\n\n        seen.add(dedupeKey);\n        documents.push(name);\n      }\n    }\n  });\n}\n\nreturn [{ json: { output: answer, documents } }];"
+      },
+      "id": "c5d8d3d8-4a0c-4f6e-9a67-9db7c5f2d41a",
+      "name": "Prepare Chat and Document JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        816,
+        0
+      ]
     },
     {
       "parameters": {},
@@ -113,9 +130,11 @@
     {
       "parameters": {
         "mode": "retrieve-as-tool",
-        "toolDescription": "Используйте этот инструмент для поиска по документации и политикам компании. \nВсегда указывайте вопрос пользователя в качестве поискового запроса\n\nОтвечай на вопросы о компании только на основе результатов инструмента поиска по документации.\n\nПравила цитирования:\n- После каждого утверждения указывай источник в формате: [Файл, стр. N, п. X.Y].\n- Используй только те файл, страницу и пункт, которые явно указаны в результатах поиска. Никогда не придумывай и не достраивай номера.\n- Если в результатах нет страницы или пункта, указывай только то, что есть, и отметь, что точное место не определено.\n- Если ответа в найденных документах нет, так и скажи. Не отвечай из общих знаний.\n- В конце ответа выведи список использованных источников.\n- Игнорируй префикс DKC ,id после него и расширения файлов, пиши только название\n\nПример:\n«Отпуск оформляется за 14 дней до начала [Политика_отпусков.pdf, стр. 7, п. 4.2].»",
+        "toolDescription": "Используйте этот инструмент для поиска по документации и политикам компании. Всегда указывайте вопрос пользователя в качестве поискового запроса.\n\nОтвечай на вопросы о компании только на основе результатов инструмента поиска по документации.\n\nПравила ответа:\n- После каждого утверждения указывай источник в формате: [Название, стр. N, п. X.Y].\n- Используй только те файл, страницу и пункт, которые явно указаны в результатах поиска. Никогда не придумывай и не достраивай номера.\n- Если в результатах нет страницы или пункта, указывай только то, что есть, и отметь, что точное место не определено.\n- В конце ответа выведи список использованных источников.\n- В названии источника игнорируй префикс DKC, id после него и расширения файлов; пиши только название.\n- Если ответа в найденных документах нет, так и скажи. Не отвечай из общих знаний.\n\nПример:\n«Отпуск оформляется за 14 дней до начала [Политика отпусков, стр. 7, п. 4.2].»",
         "topK": 8,
-        "options": {}
+        "options": {
+          "includeDocumentMetadata": true
+        }
       },
       "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
       "typeVersion": 1.3,
@@ -196,6 +215,17 @@
           {
             "node": "AI Agent",
             "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Prepare Chat and Document JSON",
+            "type": "main",
             "index": 0
           }
         ]

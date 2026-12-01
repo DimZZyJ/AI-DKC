@@ -24,10 +24,13 @@ services:
       ollama pull nomic-embed-text-v2-moe &&
       ollama pull bge-m3 &&
       ollama pull qwen2.5:7b-instruct &&
-      ollama pull qwen3.8:27b-q4_K_M &&
       wait
       "
-
+    environment:
+      OLLAMA_LOAD_TIMEOUT: 15m
+      OLLAMA_KEEP_ALIVE: 8h
+      OLLAMA_CONTEXT_LENGTH: '8192'
+#ollama pull qwen3.8:27b-q4_K_M &&
   open-webui:
     image: ghcr.io/open-webui/open-webui:main
     container_name: open-webui
@@ -52,7 +55,7 @@ services:
       - N8N_BASIC_AUTH_USER=admin
       - N8N_BASIC_AUTH_PASSWORD=yourpassword
       - NODE_FUNCTION_ALLOW_BUILTIN=*
-      - WEBHOOK_URL=http://localhost:8080/
+#      - WEBHOOK_URL=http://localhost:8080/
       - N8N_SECURE_COOKIE=false
       - NODE_FUNCTION_ALLOW_EXTERNAL=jszip,mammoth,pdf-parse
       # n8n 2.x по умолчанию разрешает Read/Write Files только ~/.n8n-files.
@@ -86,7 +89,7 @@ services:
     image: adminer
     restart: always
     ports:
-      - :8080
+      - "32770:8080"
 
   # ---------------------------------------------------------------------------
   # Kafka (KRaft, без Zookeeper)
