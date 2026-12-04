@@ -29,30 +29,47 @@ services:
 #ollama pull qwen3.8:27b-q4_K_M &&
 
   # ---------------------------------------------------------------------------
-  # Локальный реранкер bge-reranker-v2-m3 через Text Embeddings Inference.
-  # Состав модели читается из HuggingFace при старте, поэтому смена модели - это
-  # RERANKER_REPO в .env (см. scripts/reranker-entrypoint.sh). Модель лежит в
-  # ./data/reranker/models/<repo>/, первая докачка ~2,1 ГиБ, дальше инференс
-  # полностью локальный. Порт 18082 нужен только для ручной проверки.
+  # Реранкер (Text Embeddings Inference). По умолчанию GPU: CUDA-образ +
+  # runtime nvidia (то же, что --gpus, но поле темплеится переменной).
+  # Хост без NVIDIA - две строки в .env: RERANKER_TEI_IMAGE=...:cpu-1.10 и
+  # RERANKER_RUNTIME=runc (каталог модели общий, перескачки нет).
+  # Смена модели - RERANKER_REPO в .env; докачку читает
+  # scripts/reranker-entrypoint.sh в ./data/reranker/models/<repo>/
+  # (первый раз ~2,1 ГиБ), дальше инференс полностью локальный.
+  # Порт 18082 - только для ручной проверки.
   # ---------------------------------------------------------------------------
   reranker:
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    # cuda-1.8 - универсальный: скрипт подбирает бинарник по compute capability
+    # (Turing -> Hopper). cuda-1.10 (TEI 1.9+) требует драйвер с CUDA >= 12.9
+    # (>= 575) и нужен на Blackwell; на старом драйвере падает с
+    # CUDA_ERROR_UNSUPPORTED_PTX_VERSION.
+    image: ${RERANKER_TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cuda-1.8}
+    runtime: ${RERANKER_RUNTIME:-nvidia}
     container_name: reranker
     restart: unless-stopped
     environment:
-      # На хостах без AVX512. На CPU с AVX512 можно убрать для скорости.
+      # GPU-карты контейнеру (учитывается только nvidia runtime).
+      NVIDIA_VISIBLE_DEVICES: all
+      # На хостах без AVX512 (для CPU-образа).
       MKL_ENABLE_INSTRUCTIONS: AVX2
+      # Для CUDA-сборок TEI; сверяется со строкой "true" - писать 1/0
+      # некорректно. false, если ядро flash-attention падает на GPU/драйвере.
+      USE_FLASH_ATTENTION: ${RERANKER_FLASH_ATTENTION:-true}
       RERANKER_REPO: ${RERANKER_REPO:-BAAI/bge-reranker-v2-m3}
       RERANKER_BASE_URL: ${RERANKER_BASE_URL:-https://huggingface.co}
       RERANKER_MODEL_DIR: ${RERANKER_MODEL_DIR:-}
+      # ONNX (бэкенд ORT) вместо safetensors - только CPU-режим, CUDA-сборки TEI
+      # собраны без ORT, скрипт сам игнорирует единицу в GPU-режиме.
       RERANKER_PREFER_ONNX: ${RERANKER_PREFER_ONNX:-0}
+      RERANKER_EXTRA_ARGS: ${RERANKER_EXTRA_ARGS:-}
+      # Период строк PROGRESS/WAIT в логах reranker, секунды. Меньше - чаще
+      # видно прогресс докачки и ожидания готовности /rerank.
+      RERANKER_PROGRESS_INTERVAL: ${RERANKER_PROGRESS_INTERVAL:-15}
       # Аварийный режим: не путь, а ID репозитория - качает сам TEI,
       # и тогда HuggingFace нужен при каждом старте.
       RERANKER_MODEL_ID: ${RERANKER_MODEL_ID:-}
       HF_ENDPOINT: ${HF_ENDPOINT:-https://huggingface.co}
     volumes:
-      # ./data/reranker/models/<slug> == /data/models/<slug>: каталог на каждую
-      # модель, чтобы веса и токенизаторы разных моделей не смешивались.
       - ./data/reranker:/data
       - ./scripts:/init:ro
     ports:
@@ -63,7 +80,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 60
-      # Первая загрузка модели (~2,1 ГиБ) идёт внутри контейнера и на медленных
+      # Первая докачка модели (~2,1 ГиБ) идёт внутри контейнера и на медленных
       # каналах занимает больше часа; на статусе чата это не сказывается.
       start_period: 10800s
 
