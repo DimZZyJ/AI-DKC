@@ -1,0 +1,3 @@
+# Сам файл и shell-скрипты должны оставаться в LF: CRLF ломает /bin/sh в контейнере.
+.gitattributes text eol=lf
+*.sh text eol=lf

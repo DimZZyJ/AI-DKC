@@ -30,15 +30,10 @@ services:
 
   # ---------------------------------------------------------------------------
   # Локальный реранкер bge-reranker-v2-m3 через Text Embeddings Inference.
-  # При первом запуске контейнер сам докачивает модель (~2,1 ГиБ) из HuggingFace
-  # в ./data/reranker/model (curl с возобновлением и проверкой sha256), дальше
-  # инференс полностью локальный и сеть не нужна. Порт 18082 нужен только для
-  # ручной проверки /rerank и /health с хоста.
-  #   RERANKER_MODEL_ID  - путь внутри контейнера (по умолчанию /data/model) или
-  #                        ID репозитория HF: тогда докачка пропускается и качает
-  #                        сам TEI (нужна сеть при каждом старте, см. AGENTS.md).
-  #   RERANKER_BASE_URL  - зеркало для докачки (Nexus/артефакт-репозиторий).
-  #   HF_ENDPOINT        - зеркало для режима ID репозитория (читает hf-hub).
+  # Состав модели читается из HuggingFace при старте, поэтому смена модели - это
+  # RERANKER_REPO в .env (см. scripts/reranker-entrypoint.sh). Модель лежит в
+  # ./data/reranker/models/<repo>/, первая докачка ~2,1 ГиБ, дальше инференс
+  # полностью локальный. Порт 18082 нужен только для ручной проверки.
   # ---------------------------------------------------------------------------
   reranker:
     image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
@@ -47,108 +42,22 @@ services:
     environment:
       # На хостах без AVX512. На CPU с AVX512 можно убрать для скорости.
       MKL_ENABLE_INSTRUCTIONS: AVX2
-      RERANKER_MODEL_ID: ${RERANKER_MODEL_ID:-/data/model}
-      RERANKER_BASE_URL: ${RERANKER_BASE_URL:-https://huggingface.co/BAAI/bge-reranker-v2-m3/resolve/main}
+      RERANKER_REPO: ${RERANKER_REPO:-BAAI/bge-reranker-v2-m3}
+      RERANKER_BASE_URL: ${RERANKER_BASE_URL:-https://huggingface.co}
+      RERANKER_MODEL_DIR: ${RERANKER_MODEL_DIR:-}
+      RERANKER_PREFER_ONNX: ${RERANKER_PREFER_ONNX:-0}
+      # Аварийный режим: не путь, а ID репозитория - качает сам TEI,
+      # и тогда HuggingFace нужен при каждом старте.
+      RERANKER_MODEL_ID: ${RERANKER_MODEL_ID:-}
       HF_ENDPOINT: ${HF_ENDPOINT:-https://huggingface.co}
     volumes:
-      # ./data/reranker/model == /data/model: единственная точка монтирования,
-      # каталог создаётся Docker-ом при первом запуске и заполняется скриптом.
+      # ./data/reranker/models/<slug> == /data/models/<slug>: каталог на каждую
+      # модель, чтобы веса и токенизаторы разных моделей не смешивались.
       - ./data/reranker:/data
+      - ./scripts:/init:ro
     ports:
       - "127.0.0.1:18082:80"
-    # Скрипт готовит локальные веса и только затем запускает TEI. Формат
-    # .part + mv гарантирует, что обрезанная загрузка не станет «моделью»,
-    # а проверка sha256 ловит подменённый или испорченный model.safetensors.
-    entrypoint:
-      - /bin/sh
-      - -c
-      - |-
-        model="$${RERANKER_MODEL_ID}"
-        base="$${RERANKER_BASE_URL}"
-        router="$$(command -v text-embeddings-router || echo /usr/local/bin/text-embeddings-router)"
-
-        # ID репозитория вместо локального пути: пусть модель качает сам TEI.
-        case "$${model}" in
-          /*) echo "Reranker model dir: $${model}" ;;
-          *)
-            echo "Reranker model id: $${model} (download by TEI, HuggingFace needed at every start)"
-            exec "$${router}" --model-id "$${model}" --max-batch-tokens 32768 --max-client-batch-size 32
-            ;;
-        esac
-
-        mkdir -p "$${model}"
-
-        # 0 = файл готов, 1 = нужен ещё один заход, 2 = целостность не подтверждена.
-        check_ready() {
-          name="$1"
-          size="$2"
-          [ -s "$${model}/$${name}" ] || return 1
-          [ "$$(stat -c%s "$${model}/$${name}")" = "$${size}" ] || return 1
-          if [ "$${name}" = "model.safetensors" ]; then
-            actual="$$(sha256sum "$${model}/$${name}" | cut -d' ' -f1)"
-            [ "$${actual}" = "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286" ] || return 2
-          fi
-          return 0
-        }
-
-        # Оборванную загрузку не удаляем: следующий заход продолжит её через curl -C -.
-        download_file() {
-          name="$1"
-          size="$2"
-          check_ready "$${name}" "$${size}"; rc=$?
-          [ "$${rc}" = 0 ] && return 0
-          if [ "$${rc}" = 2 ]; then
-            echo "WARN: existing $${name} failed the sha256 check, removing it"
-            rm -f "$${model}/$${name}"
-            return 2
-          fi
-          echo "Downloading $${name} into $${model} ..."
-          curl -fsSL --connect-timeout 10 --max-time 10800 --retry 5 --retry-delay 5 -C - -o "$${model}/$${name}.part" "$${base}/$${name}" \
-            || echo "WARN: $${name} transfer incomplete"
-          if [ ! -s "$${model}/$${name}.part" ]; then
-            return 1
-          fi
-          got="$$(stat -c%s "$${model}/$${name}.part")"
-          if [ "$${got}" -gt "$${size}" ]; then
-            echo "WARN: $${name}.part is larger than expected ($${got} > $${size}), dropping it"
-            rm -f "$${model}/$${name}.part"
-            return 2
-          fi
-          if [ "$${got}" != "$${size}" ]; then
-            echo "INFO: $${name} is partial ($${got} of $${size} bytes), resuming on the next attempt"
-            return 1
-          fi
-          mv -f "$${model}/$${name}.part" "$${model}/$${name}"
-          check_ready "$${name}" "$${size}"; rc=$?
-          if [ "$${rc}" = 2 ]; then
-            echo "WARN: downloaded $${name} failed the sha256 check, removing it"
-            rm -f "$${model}/$${name}"
-            return 2
-          fi
-          return 0
-        }
-
-        while :; do
-          ready=1
-          broken=0
-          for spec in config.json:795 tokenizer_config.json:1173 tokenizer.json:17098273 model.safetensors:2271071852; do
-            download_file "$${spec%%:*}" "$${spec##*:}"; rc=$?
-            [ "$${rc}" = 0 ] && continue
-            ready=0
-            [ "$${rc}" = 2 ] && broken=1
-          done
-          [ "$${ready}" = 1 ] && break
-          if [ "$${broken}" = 1 ]; then
-            echo "WARN: model files failed verification; check RERANKER_BASE_URL or put the files into ./data/reranker/model manually"
-            echo "WARN: next attempt in 3600s; chat works with vector search order"
-            sleep 3600
-          else
-            echo "WARN: reranker model is not ready, retrying in 300s; chat works with vector search order"
-            sleep 300
-          fi
-        done
-
-        exec "$${router}" --model-id "$${model}" --max-batch-tokens 32768 --max-client-batch-size 32
+    entrypoint: ["/bin/sh", "/init/reranker-entrypoint.sh"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost/health"]
       interval: 10s
