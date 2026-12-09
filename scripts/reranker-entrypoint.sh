@@ -92,6 +92,7 @@ repo=${RERANKER_REPO:-BAAI/bge-reranker-v2-m3}
 base=${RERANKER_BASE_URL:-https://huggingface.co}
 prefer_onnx=${RERANKER_PREFER_ONNX:-0}
 override=${RERANKER_MODEL_ID:-}
+# Должно быть не меньше RERANK_MAX_TEXTS в узле Collect Rerank Candidates, иначе /rerank отвечает 413.
 tei_args="--max-batch-tokens 32768 --max-client-batch-size 32 ${RERANKER_EXTRA_ARGS:-}"
 log "Модель: $repo, источник манифеста: $base"
 
