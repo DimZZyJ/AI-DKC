@@ -117,6 +117,10 @@ curl -s -X POST http://127.0.0.1:18082/rerank -H "Content-Type: application/json
   `dkc-assistant-chat`, `responseMode: responseNode`) — его production URL должен
   стоять в `CHAT_UPSTREAM`. Вебхук проверки договоров (`dkc-contract-review-v1`)
   в репозитории не поставляется — создаётся отдельно.
+- **Уточняющие вопросы в чате**: перед поиском workflow переформулирует вопрос по истории
+  диалога — узел `Resolve Search Query` ходит в Ollama (`http://ollama:11434/api/chat`,
+  structured outputs). Если Ollama запускается не контейнером compose, адрес поправьте в этом
+  узле; при недоступности или таймауте поиск идёт исходным вопросом, ответ не ломается.
 - **OCR**: `curl -F "file=@document.pdf" http://localhost:18000/ingest`; воркеры —
   `docker compose up -d --scale text-extractor-worker=3`.
 - **Смена модели реранкера**: `RERANKER_REPO` в `.env` +
